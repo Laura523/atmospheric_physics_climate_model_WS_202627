@@ -11,14 +11,20 @@
 #define KAPPA (2.0 / 7.0) // kappa = R/c_p = 2/7 (previously 2.0)
 #define SIGMA 5.670e-8    // Stefan-Boltzmann constant [W/m^2/K^4]
 
+#define MU 100         
+
+static const double h = 6.62607015e-34;
+static const double c = 2.99792458e8;
+static const double kB = 1.380649e-23;
+
 void swapdouble(double *a, double *b);
 void bubblesort(int length, double *variable);
 double TtoTheta(double p, double T);
 double ThetatoT(double p, double theta);
 void calcHeight(int nlyr, double dp, double *plyr, double *Tlyr, double *zlyr);
 void calcRadiation(int nlyr, int mode, double alpha, double Eabs, double *Tlyr, double *Eup, double *Edn, double *dQ);
-void schwarzschild(int nlyr, double *Tlyr,double alpha, double *Eup,double *Edn);
-
+void schwarzschild(double *tau, double *B, int nlyr, double Bg, double *E_dn, double *E_up);
+ 
 #endif
 
 

@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 
 int main() {
@@ -38,7 +39,7 @@ int main() {
 
   // solar heating parameters
   double Eabs = 240.0; // W/m^2
-  double dt = 36000.0;  // time step: 10 hour in seconds
+  double dt =3600.0; // time step: 1h in seconds
 
   double eps = 1e-6;      // convergence criterion
   int maxsteps = 100000; // safety abort 
@@ -52,39 +53,34 @@ int main() {
   // * is 1.4 K warmer (step 4). Rerun after every change.
 double phi = M_PI; // angle in radians
    // define number of wavelenths  
-int nlanda = 100000; //number of steps for wavelenghts
-//optical thickness (nlyr dependance for next week)
-double tau[nlanda][nlyr];
-double mu =0.5;
-double lambda[nlanda];
+
+//wellenlängenberiech 0 bis 100 nm
+int nlanda = 50; //wie viele  wellenlängen wir wollen 
+double lambdaMIN = 1.0e-6;    // 1 µm
+double lambdaMAX = 100.0e-6;  // 100 µm
+
+double dlambda = (lambdaMAX - lambdaMIN) / nlanda; // step size for wavelength
+double lambda [nlanda]; // current wavelength
+
+
+double tau[nlanda][nlyr]; // optical depth for each wavelength and layer
 
 for (int j = 0; j < nlanda; j++) {
-
-  lambda[j] = 1.0 + j * 0.001;
-
-  if (lambda[j] < 8.0) {
+   lambda[j] = lambdaMIN + (j + 0.5) * dlambda;
+    if (lambda[j] < 8.0e-6) {
         for (int i = 0; i < nlyr; i++)
-            tau[j][i] = 1.0;
+            tau[j][i] = 0.08;
     }
-  else if (lambda[j] <= 12.0) {
+    else if (lambda[j] <= 12.0e-6) {
         for (int i = 0; i < nlyr; i++)
-            tau[j][i] = 1.0;
+            tau[j][i] = 0.0;
     }
-  else {
+    else {
         for (int i = 0; i < nlyr; i++)
-            tau[j][i] = 1.0;
+            tau[j][i] = 0.08;
     }
 }
 
-
-//new definition for alpha via tau
-double alpha[nlanda][nlyr];
-
-for (int j = 0; j < nlanda; j++) {
-    for (int i = 0; i < nlyr; i++) {
-        alpha[j][i] = 1.0 - exp(-tau[j][i]);
-    }
-}
 
   // test different profiles
   double Tstart[3] = {200.0, 288.0, 350.0};
@@ -108,8 +104,8 @@ for (int j = 0; j < nlanda; j++) {
 
     // * open a new csv file for every run
     char filename[100]; // *
-    snprintf(filename, sizeof(filename), "run_%d_mode%d_alpha%.3f.csv", run,
-             mode, alpha);                  // *
+    snprintf(filename, sizeof(filename),
+         "run_%d_mode%d.csv", run, mode);            // *
     FILE *csv = fopen(filename, "w");       // *
     if (csv == NULL) {                      // *
       printf("Could not open %s\n", filename); // *
@@ -160,17 +156,52 @@ for (int j = 0; j < nlanda; j++) {
 
       // * radiation: solar heating, thermal cooling of the surface and
       // * thermal heating/cooling of the atmosphere (depending on mode)
-      double EabsNow = EabsAngle[step % nangles];
-     
+      double EabsNow = 0.0;
 
-     void schwarzschild(nlyr, Tlyr, alpha, Eup, Edn);
-      // dQ[i] = Edn [i] + Eup [i+1] - Edn[i+1] - Eup [i]
-      for (int i = 0; i < nlyr; i++){ 
+      for (int i = 0; i < nangles; i++) {
+      EabsNow += EabsAngle[i];
+}
 
-        dQ[i] = Edn [i] + Eup [i+1] - Edn[i+1] - Eup [i];  
-                              // *
-        Tlyr[i] += dQ[i] * G * dt / (CP * dpPa);                  // *
+      EabsNow /= nangles;
+
+// Reset total radiation flux
+for (int i = 0; i < nlyr; i++) {
+    Eup[i] = 0.0;
+    Edn[i] = 0.0;
+}
+
+// Loop over all wavelengths
+for (int j = 0; j < nlanda; j++) {
+
+    double B[nlyr];
+    double Bg;
+    double EupLambda[nlyr + 1];
+    double EdnLambda[nlyr + 1];
+    for (int i = 0; i < nlyr; i++) {
+       double exponent = h * c / (lambda[j] * kB * Tlyr[i]);
+       B[i] = (2.0 * h * c * c) /(pow(lambda[j], 5) * (exp(exponent) - 1.0)); 
       }
+
+
+Bg= B[nlyr -1]; //ground emission
+
+
+    schwarzschild(tau[j], B, nlyr, Bg, EdnLambda, EupLambda);
+
+    // Add contribution from this wavelength
+    for (int i = 0; i < nlyr; i++) {
+      Eup[i] += EupLambda[i] * dlambda;
+      Edn[i] += EdnLambda[i] * dlambda;
+    }
+}
+      // dQ[i] = Edn [i] + Eup [i+1] - Edn[i+1] - Eup [i]
+for (int i = 0; i < nlyr - 1; i++) {
+
+    dQ[i] = Edn[i] + Eup[i + 1]
+            - Edn[i + 1] - Eup[i];
+
+    Tlyr[i] += dQ[i] * G * dt / (CP * dpPa);
+}
       // Ground (layer 19)
       dQ[nlyr - 1] = EabsNow + Edn[nlyr - 1] - Eup[nlyr - 1];
 
@@ -201,19 +232,22 @@ for (int j = 0; j < nlanda; j++) {
      // fprintf(csv, "\n");                       // *
 
       // convergence test
-      double maxdiff = 0.01;
-      for (int i = 0; i < nlyr; i++) {
-        double diff = fabs(Tlyr[i] - Told[i]);
-        if (diff > maxdiff)
-          maxdiff = diff;
-      }
+      double maxdiff = 0.0;
 
-      converged = (maxdiff < eps);
+      for (int i = 0; i < nlyr; i++) {
+      double diff = fabs(Tlyr[i] - Told[i]);
+
+      if (diff > maxdiff)
+      maxdiff = diff;
+}
+
+converged = (maxdiff < eps);
       toolong = (step >= maxsteps);
 
       if (converged || toolong)
         break;
-      printf ("%d %f \n",step,Tlyr[nlyr-1]);  //print each timestep so we see if its actually doing anything
+      if (step % 1000 == 0) {
+    printf("%d %f\n", step, Tlyr[nlyr-1]);};  //print each 10000th timestep so we see sth is happening
     }
 
     fclose(csv); // *
@@ -236,6 +270,7 @@ for (int j = 0; j < nlanda; j++) {
            Tlyr[nlyr - 1]);
     printf("Data written to %s\n", filename); // *
   }
+
 
   return 0;
 }

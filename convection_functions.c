@@ -2,6 +2,8 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
+
 
 // swap function
 void swapdouble(double *a, double *b) {
@@ -76,34 +78,88 @@ void schwarzschild(int nlyr, double *Tlyr, double alpha,
 
   */
 
-void schwarzschild(int nlyr, double *Tlyr, double *alpha,
-                   double *Eup, double *Edn) {
 
-    double emission[nlyr];
-    // Calculate thermal emission
-    for (int i = 0; i < nlyr; i++) {
-        emission[i] = SIGMA * pow(Tlyr[i], 4)/M_PI; // distribute over all spacial angles TODO
-    }
-
+//not good schwarzschild
+//void schwarzschild(int nlyr, double *Tlyr, const double *tau, double lambda, double dlambda, double *Eup, double *Edn)  {
+    //double emission[nlyr];
+    //double alpha[nlyr];
+    // Calculate spectral emission and absorption
+    //for (int i = 0; i < nlyr; i++) {
+      //  double exponent = h * c / (lambda * kB * Tlyr[i]);
+      //  double B = (2.0 * h * c * c) /
+            //       (pow(lambda, 5) * (exp(exponent) - 1.0));
+        //emission[i] = M_PI * B * dlambda;
+      //  alpha[i] = 1.0 - exp(-tau[i]);
+    //}
     // Downward flux
-    Edn[0] = 0.0;
-
-    for (int i = 0; i < nlyr - 1; i++) {
-        Edn[i + 1] = (1.0 - alpha[i]) * Edn[i]
-                     + alpha[i] * emission[i];
-    }
+    //Edn[0] = 0.0;
+   // for (int i = 0; i < nlyr - 1; i++) {
+   //     Edn[i + 1] = (1.0 - alpha[i]) * Edn[i]         + alpha[i] * emission[i];
+    //}
 
     // Upward flux
-    Eup[nlyr - 1] = SIGMA * pow(Tlyr[nlyr - 1], 4);
+//    Eup[nlyr - 1] = emission[nlyr - 1];
+//    for (int i = nlyr - 2; i >= 0; i--) {
 
-    for (int i = nlyr - 2; i >= 0; i--) {
-    Eup[i] = (1.0 - alpha[i]) * Eup[i + 1]
-             + alpha[i] * emission[i] ;
-}
-
-}
+      //  Eup[i] = (1.0 - alpha[i]) * Eup[i + 1]
+    //             + alpha[i] * emission[i];
+  //  }
+//}
 
 
+
+
+
+//REAL Schwarzschild 
+void schwarzschild(double *tau, double *B, int nlyr, double Bg, double *E_dn, double *E_up) {
+    
+    // Temporary radiance arrays for this specific band
+    double L_dn[nlyr + 1][MU];
+    double L_up[nlyr + 1][MU];
+
+    // Local angle array setup
+    double dmu = 1.0 / (double)MU;
+    double mu[MU];
+    for (int j = 0; j < MU; j++) {
+        mu[j] = (j + 0.5) * dmu;
+    }
+
+    // 1. Downward radiance through layers
+    for (int j = 0; j < MU; j++) {
+        L_dn[0][j] = 0.0; // TOA boundary
+        for (int i = 0; i < nlyr; i++) {
+            double trans = exp(-tau[i] / mu[j]);
+            L_dn[i+1][j] = L_dn[i][j] * trans + B[i] * (1.0 - trans);
+        }
+    }
+
+    // 2. Downward flux (E_dn)
+    for (int i = 0; i <= nlyr; i++) {
+        double flux_sum = 0.0;
+        for (int j = 0; j < MU; j++) {
+            flux_sum += L_dn[i][j] * mu[j] * dmu;
+        }
+        E_dn[i] = 2.0 * M_PI * flux_sum;
+    }
+
+    // 3. Upward radiance through layers (using Bg as lower boundary)
+    for (int j = 0; j < MU; j++) {
+        L_up[nlyr][j] = Bg; // Surface boundary condition
+        for (int i = nlyr - 1; i >= 0; i--) {
+            double trans = exp(-tau[i] / mu[j]);
+            L_up[i][j] = L_up[i+1][j] * trans + B[i] * (1.0 - trans);
+        }
+    }
+
+    // 4. Upward flux (E_up)
+    for (int i = nlyr; i >= 0; i--) {
+        double flux_sum = 0.0;
+        for (int j = 0; j < MU; j++) {
+            flux_sum += L_up[i][j] * mu[j] * dmu;
+        }
+        E_up[i] = 2.0 * M_PI * flux_sum;
+    }
+} //*
 
 
 // * grey thermal radiation model (layer 0 = top, layer nlyr-1 = surface layer)
@@ -147,16 +203,16 @@ void calcRadiation(int nlyr, int mode, double alpha, double Eabs,
      //        alpha * SIGMA * pow(Tlyr[i], 4);                         // *
 
   // calculate upward and downward fluxes
-  void schwarzschild(int nlyr, double *Tlyr, double *Eup, double *Edn, double *alpha);
+  //void schwarzschild(int nlyr, double *Tlyr, double *Eup, double *Edn, double *alpha);
 
 
   // * atmospheric layers: absorb from above and below, emit up and down
-  for (int i = 0; i < nlyr - 1; i++)                                  // *
-    dQ[i] = alpha * (Eup[i + 1] + Edn[i]) -
-            2.0 * alpha * SIGMA * pow(Tlyr[i], 4);                    // *
+ // for (int i = 0; i < nlyr - 1; i++)                                  // *
+   // dQ[i] = alpha * (Eup[i + 1] + Edn[i]) -
+   //         2.0 * alpha * SIGMA * pow(Tlyr[i], 4);                    // *
 
   // * surface: solar - thermal emission + downward thermal radiation
-  dQ[nlyr - 1] = Eabs - Eup[nlyr - 1] + Edn[nlyr - 1];
+ // dQ[nlyr - 1] = Eabs - Eup[nlyr - 1] + Edn[nlyr - 1];
  
 }
 //woche 4 plan: stufenfunktion für optical thickness ~ alpha dh es ist nun wellenlängenabhängig
